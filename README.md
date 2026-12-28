@@ -1,10 +1,47 @@
-Cantata
-=======
+# Cantata with folder artwork
 
-**NOTE** This is my personal fork of
-[CDrummond/cantata](https://github.com/CDrummond/cantata), which is now archived.
-Includes work from [fenuks/cantata](https://github.com/fenuks/cantata)
-and the Qt6 PR.
+This fork of [nullobsi/cantata](https://github.com/nullobsi/cantata) adds album
+artwork to the MPD server folder tree. It keeps your directory names and nesting,
+including collections with one subfolder per album.
+
+## Using folder artwork
+
+Open **Folders → Server Folders** and choose the simple or detailed tree.
+**Show Folder Covers** is on by default. Use **Cover Size** to select 24, 32,
+48, 64, 96 or 128 px. The default is 48 px. The basic tree hides icons.
+
+The client asks MPD for a separate cover first, then checks embedded pictures.
+A dedicated folder cover takes priority. Otherwise, up to four distinct images
+form a preview in reading order. A folder with no artwork keeps a folder icon
+at the selected size. No shared drive or changes to music files are required.
+
+To limit server traffic, the client samples up to 16 tracks and 12 immediate
+subfolders in MPD response order. It checks up to two tracks per subfolder
+and uses at most one picture from each. Images outside this sample may be
+missed. The in-memory cache holds up to 512 results, including misses.
+The server must support `albumart` for this feature and `readpicture` for
+embedded images.
+
+## Testing this fork
+
+With CMake and Qt 6 Gui and Test installed, run the image layout tests without
+an MPD server from the repository root.
+
+```sh
+cmake -S tests/folderartwork -B build-artwork
+cmake --build build-artwork --config Release
+ctest --test-dir build-artwork -C Release --output-on-failure
+```
+
+For a manual check, try a folder with a dedicated cover, a collection of four
+albums, and a folder with no artwork. Change sizes in both tree views and
+restart Cantata to check that the selection persists.
+
+## Upstream project
+
+Cantata continues the archived [CDrummond/cantata](https://github.com/CDrummond/cantata)
+and includes work from [fenuks/cantata](https://github.com/fenuks/cantata)
+and the Qt6 PR. The screenshot below shows the upstream interface.
 
 ![ScreenShot](screenshots/mainwindow.png)
 
