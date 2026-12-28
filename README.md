@@ -4,6 +4,21 @@ This fork of [nullobsi/cantata](https://github.com/nullobsi/cantata) adds album
 artwork to the MPD server folder tree. It keeps your directory names and nesting,
 including collections with one subfolder per album.
 
+**[Download for Windows x64](https://github.com/OZazello/cantata/releases/latest)**
+
+Extract the entire ZIP, close any running instance of Cantata and launch
+`cantata.exe` from the extracted folder. This build uses your existing Cantata
+settings. You can also [build from source](INSTALL).
+
+## Server Folders
+
+The same sample collection at two sizes. The parent folder combines four
+album covers, while **Unsorted** shows the fallback icon.
+
+| 48 px · default | 96 px |
+| :--- | :--- |
+| ![Compact folder tree with four albums and a collection preview](screenshots/folder-tree-48.png) | ![Large album thumbnails and the four-tile parent cover](screenshots/folder-tree-96.png) |
+
 ## Using folder artwork
 
 Open **Folders → Server Folders** and choose the simple or detailed tree.
