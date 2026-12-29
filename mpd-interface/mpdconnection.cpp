@@ -1504,6 +1504,7 @@ void MPDConnection::getStats()
 			// Set version to 1 so that SQL cache is updated - it uses 0 as intial value
 			dbUpdate = stats.dbUpdate = 1;
 		}
+		stats.folderScan = !scanningFolders.isEmpty();
 		emit statsUpdated(stats);
 	}
 }
@@ -1536,6 +1537,10 @@ void MPDConnection::getStatus()
 			emit updatingDatabase();
 		}
 		else if (isUpdatingDb && -1 == sv.updatingDb) {
+			if (!scanningFolders.isEmpty()) {
+				// Record the final database version before the next idle event.
+				getStats();
+			}
 			isUpdatingDb = false;
 			emit updatedDatabase();
 			const auto finished = scanningFolders;
@@ -1956,6 +1961,30 @@ void MPDConnection::updateMaybe()
 	}
 }
 
+void MPDConnection::requestFolderStorage(const QString& path)
+{
+	// Servers can omit storage entirely, or expose a more specific nested mount.
+	QString storage;
+	QString mount;
+	QString best;
+	if (!isMopidy()) {
+		const auto response = sendCommand("listmounts", false);
+		if (response.ok) {
+			for (const auto& line : response.data.split('\n')) {
+				if (line.startsWith("mount: ")) {
+					mount = QString::fromUtf8(line.mid(7));
+				}
+				else if (line.startsWith("storage: ") && mount.size() >= best.size()
+				         && (mount.isEmpty() || path == mount || path.startsWith(mount + '/'))) {
+					best = mount;
+					storage = QString::fromUtf8(line.mid(9));
+				}
+			}
+		}
+	}
+	emit folderStorage(details.name, path, storage, best.isEmpty() ? path : path.mid(best.size() + 1));
+}
+
 void MPDConnection::scanFolder(const QString& path, bool rescan)
 {
 	if (isMopidy() || path.isEmpty() || path == "/" || path == "." || path.contains('\n') || path.contains('\r')) {
@@ -2011,8 +2040,11 @@ void MPDConnection::listFolder(const QString& folder)
 	QList<Song> songs;
 	if (response.ok) {
 		MPDParseUtils::parseDirItems(response.data, QString(), ver, songs, folder, subFolders, MPDParseUtils::Loc_Browse);
+		emit folderContents(folder, subFolders, songs);
 	}
-	emit folderContents(folder, subFolders, songs);
+	else {
+		emit folderListingFailed(folder);
+	}
 }
 
 /*

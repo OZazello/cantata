@@ -32,26 +32,114 @@
 #include "support/utils.h"
 #include "widgets/icons.h"
 #include "widgets/menubutton.h"
+#include <QAbstractItemView>
 #include <QActionGroup>
+#include <QApplication>
+#include <QContextMenuEvent>
+#include <QDir>
+#include <QFileDialog>
+#include <QPainter>
+#include <QScrollBar>
+#include <QToolTip>
 #include <QDesktopServices>
 #include <QMenu>
 #include <QUrl>
+
+namespace {
+class FolderMenu : public QMenu {
+public:
+	FolderMenu(QWidget* parent, QAction* update, bool shift)
+		: QMenu(parent), action(new QAction(this)), hint(MpdBrowsePage::tr("Shift: Rescan"))
+	{
+		action->setToolTip(update->toolTip());
+		for (auto* entry : parent->actions()) {
+			addAction(entry == update ? action : entry);
+		}
+		setShift(shift);
+	}
+
+	QAction* scanAction() const { return action; }
+	bool rescan() const { return force; }
+
+protected:
+	void keyPressEvent(QKeyEvent* event) override
+	{
+		if (event->key() == Qt::Key_Shift) {
+			setShift(true);
+		}
+		else {
+			QMenu::keyPressEvent(event);
+		}
+	}
+
+	void keyReleaseEvent(QKeyEvent* event) override
+	{
+		if (event->key() == Qt::Key_Shift) {
+			setShift(false);
+		}
+		else {
+			QMenu::keyReleaseEvent(event);
+		}
+	}
+
+	void paintEvent(QPaintEvent* event) override
+	{
+		QMenu::paintEvent(event);
+		if (!force && action->isEnabled()) {
+			QPainter painter(this);
+			painter.setPen(palette().color(activeAction() == action ? QPalette::HighlightedText : QPalette::Text));
+			painter.setOpacity(0.65);
+			painter.drawText(actionGeometry(action).adjusted(12, 0, -12, 0), Qt::AlignTrailing | Qt::AlignVCenter, hint);
+		}
+	}
+
+	bool event(QEvent* event) override
+	{
+		if (event->type() == QEvent::ToolTip) {
+			auto* help = static_cast<QHelpEvent*>(event);
+			if (actionAt(help->pos()) == action) {
+				QToolTip::showText(help->globalPos(), action->toolTip(), this, actionGeometry(action));
+				return true;
+			}
+		}
+		return QMenu::event(event);
+	}
+
+private:
+	void setShift(bool shift)
+	{
+		force = shift;
+		// Reserve space for the hint without assigning a keyboard shortcut.
+		const int width = fontMetrics().horizontalAdvance(hint);
+		const int space = qMax(1, fontMetrics().horizontalAdvance(' '));
+		action->setText(force ? MpdBrowsePage::tr("Force Rescan This Folder")
+		                      : MpdBrowsePage::tr("Update This Folder") + '\t' + QString(width / space + 2, QChar(0xa0)));
+		update();
+	}
+
+	QAction* action;
+	QString hint;
+	bool force = false;
+};
+}
 
 MpdBrowsePage::MpdBrowsePage(QWidget* p)
 	: SinglePageWidget(p), model(this)
 {
 	browseAction = new Action(Icon::fa(fa::fa_solid, fa::fa_folder_open), tr("Open In File Manager"), this);
-	updateFolderAction = new Action(tr("Update Folder"), this);
-	rescanFolderAction = new Action(tr("Rescan Folder"), this);
+	updateFolderAction = new Action(tr("Update This Folder"), this);
+	updateFolderAction->setToolTip(tr("Update this folder and its subfolders. Hold Shift to rescan all files, including unchanged ones."));
 	updateFolderAction->setEnabled(false);
-	rescanFolderAction->setEnabled(false);
-	connect(updateFolderAction, &QAction::triggered, this, [this]() { scanSelection(false); });
-	connect(rescanFolderAction, &QAction::triggered, this, [this]() { scanSelection(true); });
+	connect(updateFolderAction, &QAction::triggered, this, [this]() {
+		scanSelection(QApplication::keyboardModifiers().testFlag(Qt::ShiftModifier));
+	});
 	connect(this, &MpdBrowsePage::scanFolder, MPDConnection::self(), &MPDConnection::scanFolder, Qt::QueuedConnection);
 	connect(view, SIGNAL(itemsSelected(bool)), this, SLOT(controlActions()));
 	connect(view, SIGNAL(doubleClicked(const QModelIndex&)), this, SLOT(itemDoubleClicked(const QModelIndex&)));
 	connect(view, SIGNAL(headerClicked(int)), SLOT(headerClicked(int)));
 	connect(browseAction, SIGNAL(triggered()), this, SLOT(openFileManager()));
+	connect(this, &MpdBrowsePage::requestFolderStorage, MPDConnection::self(), &MPDConnection::requestFolderStorage, Qt::QueuedConnection);
+	connect(MPDConnection::self(), &MPDConnection::folderStorage, this, &MpdBrowsePage::openServerFolder);
 	connect(MPDConnection::self(), SIGNAL(updatingFileList()), view, SLOT(updating()));
 	connect(MPDConnection::self(), SIGNAL(updatedFileList()), view, SLOT(updated()));
 	connect(MPDConnection::self(), SIGNAL(updatingDatabase()), view, SLOT(updating()));
@@ -104,12 +192,24 @@ MpdBrowsePage::MpdBrowsePage(QWidget* p)
 	view->addAction(browseAction);
 	view->addSeparator();
 	view->addAction(updateFolderAction);
-	view->addAction(rescanFolderAction);
 #ifdef ENABLE_DEVICES_SUPPORT
 	view->addSeparator();
 	view->addAction(StdActions::self()->deleteSongsAction);
 #endif
 	view->setModel(&model);
+	for (auto* list : view->findChildren<QAbstractItemView*>()) {
+		list->viewport()->installEventFilter(this);
+	}
+	connect(&model, &BrowseModel::branchChanging, this, [this]() {
+		scrollX = view->view()->horizontalScrollBar()->value();
+		scrollY = view->view()->verticalScrollBar()->value();
+	});
+	connect(&model, &BrowseModel::branchChanged, this, [this]() {
+		auto* list = view->view();
+		list->doItemsLayout();
+		list->horizontalScrollBar()->setValue(scrollX);
+		list->verticalScrollBar()->setValue(scrollY);
+	});
 	view->closeSearch();
 	view->alwaysShowHeader();
 	connect(view, SIGNAL(updateToPlayQueue(QModelIndex, bool)), this, SLOT(updateToPlayQueue(QModelIndex, bool)));
@@ -168,7 +268,19 @@ void MpdBrowsePage::controlActions()
 	browseAction->setEnabled(singleFolder);
 	const bool canScan = singleFolder && !MPDConnection::self()->isMopidy();
 	updateFolderAction->setEnabled(canScan);
-	rescanFolderAction->setEnabled(canScan);
+}
+
+bool MpdBrowsePage::eventFilter(QObject* watched, QEvent* event)
+{
+	if (event->type() == QEvent::ContextMenu && watched == view->view()->viewport() && updateFolderAction->isEnabled()) {
+		auto* context = static_cast<QContextMenuEvent*>(event);
+		FolderMenu menu(view->view(), updateFolderAction, context->modifiers().testFlag(Qt::ShiftModifier));
+		if (menu.exec(context->globalPos()) == menu.scanAction()) {
+			scanSelection(menu.rescan());
+		}
+		return true;
+	}
+	return SinglePageWidget::eventFilter(watched, event);
 }
 
 void MpdBrowsePage::scanSelection(bool rescan)
@@ -204,7 +316,61 @@ void MpdBrowsePage::openFileManager()
 
 	BrowseModel::Item* item = static_cast<BrowseModel::Item*>(selected.at(0).internalPointer());
 	if (item->isFolder()) {
-		QDesktopServices::openUrl(QUrl::fromLocalFile(MPDConnection::self()->getDetails().dir + static_cast<BrowseModel::FolderItem*>(item)->getPath()));
+		const auto relative = QDir::fromNativeSeparators(static_cast<BrowseModel::FolderItem*>(item)->getPath());
+		if (relative.isEmpty() || QDir::isAbsolutePath(relative) || relative.split('/').contains("..")) {
+			MessageBox::error(this, tr("Invalid server folder path."));
+			return;
+		}
+		emit requestFolderStorage(relative);
+	}
+}
+
+void MpdBrowsePage::openServerFolder(const QString& connection, const QString& path, const QString& storage, const QString& suffix)
+{
+	const auto details = MPDConnection::self()->getDetails();
+	if (details.name != connection) {
+		return;
+	}
+
+	auto resolve = [](const QString& root, const QString& relative) -> QString {
+		if (root.isEmpty() || !QDir::isAbsolutePath(root)) {
+			return {};
+		}
+		const auto candidate = QDir(root).filePath(relative);
+		return QDir(candidate).exists() ? candidate : QString();
+	};
+	Configuration config(MPDConnectionDetails::configGroupName(connection));
+	QString target = resolve(config.get("fileManagerRoot", QString()), path);
+	if (target.isEmpty() && !storage.isEmpty()) {
+		const QUrl url(storage);
+		QString root = QDir::fromNativeSeparators(storage);
+		if (url.isLocalFile()) {
+			root = url.toLocalFile();
+		}
+#ifdef Q_OS_WIN
+		else if (url.scheme() == "smb" && !url.host().isEmpty() && url.port() == -1) {
+			root = "//" + url.host() + url.path();
+		}
+#endif
+		target = resolve(root, suffix);
+	}
+	if (target.isEmpty()) {
+		target = resolve(details.dir, path);
+	}
+	if (target.isEmpty()) {
+		const auto root = QFileDialog::getExistingDirectory(this, tr("Select the local root of the MPD music library"));
+		if (root.isEmpty()) {
+			return;
+		}
+		target = resolve(root, path);
+		if (target.isEmpty()) {
+			MessageBox::error(this, tr("Folder not found: %1").arg(QDir(root).filePath(path)));
+			return;
+		}
+		config.set("fileManagerRoot", root);
+	}
+	if (!QDesktopServices::openUrl(QUrl::fromLocalFile(target))) {
+		MessageBox::error(this, tr("Could not open %1 in the file manager.").arg(target));
 	}
 }
 

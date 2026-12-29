@@ -29,6 +29,7 @@
 #include "support/icon.h"
 #include "support/utils.h"
 #include <QCache>
+#include <QSet>
 #include <QImage>
 #include <QMap>
 #include <QStringList>
@@ -67,6 +68,7 @@ public:
 
 		QString getText() const override { return song.trackAndTitleStr(); }
 		QString getSubText() const override { return Song::Playlist == song.type || 0 == song.time ? QString() : Utils::formatTime(song.time, true); }
+		void setSong(const Song& value) { song = value; }
 		const Song& getSong() const { return song; }
 
 	private:
@@ -83,7 +85,7 @@ public:
 
 		FolderItem(const QString& n, const QString& pth, FolderItem* p = nullptr)
 			: Item(p), name(n), path(pth), state(State_Initial) {}
-		~FolderItem() override {}
+		~FolderItem() override { clear(); }
 
 		void clear()
 		{
@@ -104,6 +106,7 @@ public:
 		QStringList allEntries(bool allowPlaylists) const;
 
 	private:
+		friend class BrowseModel;
 		QString name;
 		QString path;
 		QList<Item*> children;
@@ -111,6 +114,7 @@ public:
 	};
 
 	BrowseModel(QObject* p);
+	~BrowseModel() override { delete root; }
 
 	QString name() const;
 	QString title() const;
@@ -137,6 +141,8 @@ public:
 	QList<Song> songs(const QModelIndexList& indexes, bool allowPlaylists) const;
 
 Q_SIGNALS:
+	void branchChanging();
+	void branchChanged();
 	void requestThumbnail(const QString& path, quint64 generation) const;
 	void listFolder(const QString& path);
 
@@ -149,6 +155,10 @@ private:
 	Item* toItem(const QModelIndex& index) const { return index.isValid() ? static_cast<Item*>(index.internalPointer()) : root; }
 
 private:
+	void refreshBranch(const QString& path);
+	void forgetFolder(FolderItem* folder);
+	void reconcile(FolderItem* parent, const QStringList& folders, const QList<Song>& songs);
+	QSet<QString> refreshing;
 	void refreshThumbnails(const QString& path);
 	void nextThumbnail() const;
 	int coverSize = 48;
