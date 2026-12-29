@@ -37,6 +37,24 @@ missed. The in-memory cache holds up to 512 results, including misses.
 The server must support `albumart` for this feature and `readpicture` for
 embedded images.
 
+## Updating one folder
+
+In **Folders → Server Folders**, right-click one directory. **Update Folder**
+checks for new, changed and deleted tracks. **Rescan Folder** also rereads
+unchanged files. Both include subdirectories. To discover a new album,
+update its parent folder. These commands require MPD and are disabled on Mopidy.
+
+After scanning, Cantata refreshes artwork on demand, including parent collages,
+even if only a cover file changed. MPD database changes can still cause
+Cantata to reload the folder tree.
+
+## Fork releases
+
+Tags follow `vX.Y.Z-folders.N`. X.Y.Z tracks the upstream version. Increment
+N for each release and restart at 1 when the upstream version changes.
+Use the same version without the leading v in About, `--version` and the ZIP
+filename. Keep the numeric settings version unchanged.
+
 ## Testing this fork
 
 With CMake and Qt 6 Gui and Test installed, run the image layout tests without
