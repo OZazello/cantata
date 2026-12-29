@@ -39,14 +39,24 @@ embedded images.
 
 ## Updating one folder
 
-In **Folders → Server Folders**, right-click one directory. **Update Folder**
-checks for new, changed and deleted tracks. **Rescan Folder** also rereads
-unchanged files. Both include subdirectories. To discover a new album,
-update its parent folder. These commands require MPD and are disabled on Mopidy.
+In **Folders → Server Folders**, right-click one directory. **Update This Folder**
+checks for new, changed and deleted tracks. Hold **Shift** while the menu is
+open to switch to **Force Rescan This Folder**, which also rereads unchanged
+files. Both include subdirectories. To discover a new album, update its parent
+folder. These commands require MPD and are disabled on Mopidy.
 
-After scanning, Cantata refreshes artwork on demand, including parent collages,
-even if only a cover file changed. MPD database changes can still cause
-Cantata to reload the folder tree.
+Cantata updates the loaded part of the scanned branch in place and refreshes
+artwork on demand, including parent collages. Unrelated folders keep their
+cached artwork. A separate full database update can still reload the tree.
+
+## Opening server folders locally
+
+**Open In File Manager** uses a saved local library root for the connection,
+or tries the storage path reported by MPD and the configured music directory.
+On Windows, SMB storage URLs are converted to UNC paths. If no path works,
+choose the local root of the music library when prompted. For example, if
+the server lists `Artist/Album` and Windows sees `M:\Artist\Album`, choose
+`M:\`. Cantata saves this mapping separately from the server music directory.
 
 ## Fork releases
 
