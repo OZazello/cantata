@@ -41,6 +41,13 @@ MpdBrowsePage::MpdBrowsePage(QWidget* p)
 	: SinglePageWidget(p), model(this)
 {
 	browseAction = new Action(Icon::fa(fa::fa_solid, fa::fa_folder_open), tr("Open In File Manager"), this);
+	updateFolderAction = new Action(tr("Update Folder"), this);
+	rescanFolderAction = new Action(tr("Rescan Folder"), this);
+	updateFolderAction->setEnabled(false);
+	rescanFolderAction->setEnabled(false);
+	connect(updateFolderAction, &QAction::triggered, this, [this]() { scanSelection(false); });
+	connect(rescanFolderAction, &QAction::triggered, this, [this]() { scanSelection(true); });
+	connect(this, &MpdBrowsePage::scanFolder, MPDConnection::self(), &MPDConnection::scanFolder, Qt::QueuedConnection);
 	connect(view, SIGNAL(itemsSelected(bool)), this, SLOT(controlActions()));
 	connect(view, SIGNAL(doubleClicked(const QModelIndex&)), this, SLOT(itemDoubleClicked(const QModelIndex&)));
 	connect(view, SIGNAL(headerClicked(int)), SLOT(headerClicked(int)));
@@ -95,6 +102,9 @@ MpdBrowsePage::MpdBrowsePage(QWidget* p)
 #endif// TagLib_FOUND
 #endif
 	view->addAction(browseAction);
+	view->addSeparator();
+	view->addAction(updateFolderAction);
+	view->addAction(rescanFolderAction);
 #ifdef ENABLE_DEVICES_SUPPORT
 	view->addSeparator();
 	view->addAction(StdActions::self()->deleteSongsAction);
@@ -154,7 +164,23 @@ void MpdBrowsePage::controlActions()
 #endif
 #endif// TagLib_FOUND
 
-	browseAction->setEnabled(enable && 1 == selected.count() && folderSelected);
+	const bool singleFolder = selected.count() == 1 && folderSelected;
+	browseAction->setEnabled(singleFolder);
+	const bool canScan = singleFolder && !MPDConnection::self()->isMopidy();
+	updateFolderAction->setEnabled(canScan);
+	rescanFolderAction->setEnabled(canScan);
+}
+
+void MpdBrowsePage::scanSelection(bool rescan)
+{
+	const auto selected = view->selectedIndexes(false);
+	if (selected.size() != 1) {
+		return;
+	}
+	auto* item = static_cast<BrowseModel::Item*>(selected.first().internalPointer());
+	if (item && item->isFolder()) {
+		emit scanFolder(static_cast<BrowseModel::FolderItem*>(item)->getPath(), rescan);
+	}
 }
 
 void MpdBrowsePage::itemDoubleClicked(const QModelIndex&)

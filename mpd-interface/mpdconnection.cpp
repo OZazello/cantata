@@ -497,6 +497,7 @@ void MPDConnection::disconnectFromMPD()
 	currentSongId = 0;
 	songPos = 0;
 	serverInfo.reset();
+	scanningFolders.clear();
 	isUpdatingDb = false;
 	emit socketAddress(QString());
 }
@@ -609,6 +610,7 @@ void MPDConnection::setDetails(const MPDConnectionDetails& d)
 #endif
 		if (isUpdatingDb) {
 			isUpdatingDb = false;
+			scanningFolders.clear();
 			emit updatedDatabase();// Stop any spinners...
 		}
 		ConnectionReturn status = connectToMPD();
@@ -1536,6 +1538,11 @@ void MPDConnection::getStatus()
 		else if (isUpdatingDb && -1 == sv.updatingDb) {
 			isUpdatingDb = false;
 			emit updatedDatabase();
+			const auto finished = scanningFolders;
+			scanningFolders.clear();
+			for (const auto& path : finished) {
+				emit folderScanFinished(path);
+			}
 		}
 		emitStatusUpdated(sv);
 
@@ -1947,6 +1954,26 @@ void MPDConnection::updateMaybe()
 	if (!details.autoUpdate) {
 		update();
 	}
+}
+
+void MPDConnection::scanFolder(const QString& path, bool rescan)
+{
+	if (isMopidy() || path.isEmpty() || path == "/" || path == "." || path.contains('\n') || path.contains('\r')) {
+		return;
+	}
+	const QByteArray command = rescan ? "rescan " : "update ";
+	if (!sendCommand(command + encodeName(path)).ok) {
+		return;
+	}
+	if (!scanningFolders.contains(path)) {
+		scanningFolders.append(path);
+	}
+	// A small scan can finish before the first idle notification arrives.
+	if (!isUpdatingDb) {
+		isUpdatingDb = true;
+		emit updatingDatabase();
+	}
+	getStatus();
 }
 
 void MPDConnection::update()

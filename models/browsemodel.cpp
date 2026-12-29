@@ -60,6 +60,7 @@ BrowseModel::BrowseModel(QObject* p)
 	: ActionModel(p), root(new FolderItem("/", nullptr)), enabled(false), dbVersion(0)
 {
 	auto* mpd = MPDConnection::self();
+	connect(mpd, &MPDConnection::folderScanFinished, this, &BrowseModel::refreshThumbnails);
 	connect(this, &BrowseModel::requestThumbnail, mpd, &MPDConnection::getFolderThumbnail, Qt::QueuedConnection);
 	connect(mpd, &MPDConnection::folderThumbnail, this, [this](const QString& path, quint64 token, const QImage& image) {
 		if (token != generation || active != path) {
@@ -91,6 +92,31 @@ QString BrowseModel::title() const
 QString BrowseModel::descr() const
 {
 	return tr("MPD virtual file-system");
+}
+
+void BrowseModel::refreshThumbnails(const QString& path)
+{
+	// Artwork-only changes may leave db_update unchanged. Parent collages
+	// can also contain covers from the scanned subtree.
+	auto affected = [&path](const QString& key) {
+		return key == path || key.startsWith(path + '/') || path.startsWith(key + '/');
+	};
+	auto keys = images.keys();
+	if (!active.isEmpty() && affected(active)) {
+		++generation;
+		keys.append(active);
+		active.clear();
+	}
+	for (const auto& key : keys) {
+		if (affected(key)) {
+			images.remove(key);
+			if (auto* folder = folderIndex.value(key)) {
+				const auto idx = createIndex(folder->getRow(), 0, folder);
+				emit dataChanged(idx, idx, {Cantata::Role_FolderCover});
+			}
+		}
+	}
+	nextThumbnail();
 }
 
 void BrowseModel::nextThumbnail() const

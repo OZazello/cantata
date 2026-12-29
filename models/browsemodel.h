@@ -149,6 +149,7 @@ private:
 	Item* toItem(const QModelIndex& index) const { return index.isValid() ? static_cast<Item*>(index.internalPointer()) : root; }
 
 private:
+	void refreshThumbnails(const QString& path);
 	void nextThumbnail() const;
 	int coverSize = 48;
 	bool thumbnails = true;
