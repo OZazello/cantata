@@ -149,7 +149,7 @@ void BrowseModel::reconcile(FolderItem* parent, const QStringList& folders, cons
 			children[i]->setRow(i);
 		}
 	};
-	QHash<QString, Item*> existing;
+	QMultiHash<QString, Item*> existing;
 	for (auto* child : children) {
 		const auto key = child->isFolder() ? static_cast<FolderItem*>(child)->getPath() : static_cast<TrackItem*>(child)->getSong().file;
 		existing.insert(key, child);

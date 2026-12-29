@@ -36,6 +36,7 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QContextMenuEvent>
+#include "mpd-interface/serverfolder.h"
 #include <QDir>
 #include <QFileDialog>
 #include <QPainter>
@@ -52,6 +53,8 @@ public:
 		: QMenu(parent), action(new QAction(this)), hint(MpdBrowsePage::tr("Shift: Rescan"))
 	{
 		action->setToolTip(update->toolTip());
+		// Shift may be released before exec() returns.
+		connect(action, &QAction::triggered, this, [this]() { requestedRescan = force; });
 		for (auto* entry : parent->actions()) {
 			addAction(entry == update ? action : entry);
 		}
@@ -59,7 +62,7 @@ public:
 	}
 
 	QAction* scanAction() const { return action; }
-	bool rescan() const { return force; }
+	bool rescan() const { return requestedRescan; }
 
 protected:
 	void keyPressEvent(QKeyEvent* event) override
@@ -120,6 +123,7 @@ private:
 	QAction* action;
 	QString hint;
 	bool force = false;
+	bool requestedRescan = false;
 };
 }
 
@@ -275,7 +279,8 @@ bool MpdBrowsePage::eventFilter(QObject* watched, QEvent* event)
 	if (event->type() == QEvent::ContextMenu && watched == view->view()->viewport() && updateFolderAction->isEnabled()) {
 		auto* context = static_cast<QContextMenuEvent*>(event);
 		FolderMenu menu(view->view(), updateFolderAction, context->modifiers().testFlag(Qt::ShiftModifier));
-		if (menu.exec(context->globalPos()) == menu.scanAction()) {
+		const QPersistentModelIndex original(view->view()->currentIndex());
+		if (menu.exec(context->globalPos()) == menu.scanAction() && original.isValid() && original == view->view()->currentIndex()) {
 			scanSelection(menu.rescan());
 		}
 		return true;
@@ -317,7 +322,7 @@ void MpdBrowsePage::openFileManager()
 	BrowseModel::Item* item = static_cast<BrowseModel::Item*>(selected.at(0).internalPointer());
 	if (item->isFolder()) {
 		const auto relative = QDir::fromNativeSeparators(static_cast<BrowseModel::FolderItem*>(item)->getPath());
-		if (relative.isEmpty() || QDir::isAbsolutePath(relative) || relative.split('/').contains("..")) {
+		if (!ServerFolder::validPath(relative)) {
 			MessageBox::error(this, tr("Invalid server folder path."));
 			return;
 		}
@@ -332,37 +337,32 @@ void MpdBrowsePage::openServerFolder(const QString& connection, const QString& p
 		return;
 	}
 
-	auto resolve = [](const QString& root, const QString& relative) -> QString {
-		if (root.isEmpty() || !QDir::isAbsolutePath(root)) {
-			return {};
-		}
-		const auto candidate = QDir(root).filePath(relative);
-		return QDir(candidate).exists() ? candidate : QString();
-	};
 	Configuration config(MPDConnectionDetails::configGroupName(connection));
-	QString target = resolve(config.get("fileManagerRoot", QString()), path);
-	if (target.isEmpty() && !storage.isEmpty()) {
-		const QUrl url(storage);
-		QString root = QDir::fromNativeSeparators(storage);
-		if (url.isLocalFile()) {
-			root = url.toLocalFile();
-		}
-#ifdef Q_OS_WIN
-		else if (url.scheme() == "smb" && !url.host().isEmpty() && url.port() == -1) {
-			root = "//" + url.host() + url.path();
-		}
-#endif
-		target = resolve(root, suffix);
-	}
+	QString target = ServerFolder::resolve(config.get("fileManagerRoot", QString()), path);
 	if (target.isEmpty()) {
-		target = resolve(details.dir, path);
+		target = ServerFolder::resolve(details.dir, path);
+	}
+	if (target.isEmpty() && !storage.isEmpty()) {
+		const QString root = ServerFolder::localRoot(storage);
+		// Do not probe a server-provided network share before the user approves it.
+		const bool network = root.startsWith("//");
+		if (network && config.get("approvedShare", QString()) != root) {
+			const auto prompt = tr("Allow Cantata to access the network share %1 suggested by MPD?").arg(root.toHtmlEscaped());
+			if (MessageBox::Yes != MessageBox::questionYesNo(this, prompt, tr("Open In File Manager"))) {
+				return;
+			}
+		}
+		target = ServerFolder::resolve(root, suffix);
+		if (network && !target.isEmpty()) {
+			config.set("approvedShare", root);
+		}
 	}
 	if (target.isEmpty()) {
 		const auto root = QFileDialog::getExistingDirectory(this, tr("Select the local root of the MPD music library"));
 		if (root.isEmpty()) {
 			return;
 		}
-		target = resolve(root, path);
+		target = ServerFolder::resolve(root, path);
 		if (target.isEmpty()) {
 			MessageBox::error(this, tr("Folder not found: %1").arg(QDir(root).filePath(path)));
 			return;

@@ -67,8 +67,9 @@ cached artwork. A separate full database update can still reload the tree.
 ## Opening server folders locally
 
 **Open In File Manager** uses a saved local library root for the connection,
-or tries the storage path reported by MPD and the configured music directory.
-On Windows, SMB storage URLs are converted to UNC paths. If no path works,
+then tries the configured music directory and the storage path reported by MPD.
+On Windows, Cantata asks before accessing an SMB share suggested by MPD.
+It remembers the approved share for that connection. If no path works,
 choose the local root of the music library when prompted. For example, if
 the server lists `Artist/Album` and Windows sees `M:\Artist\Album`, choose
 `M:\`. Cantata saves this mapping separately from the server music directory.

@@ -33,6 +33,7 @@
 #include "cuefile.h"
 #include "folderartwork.h"
 #include "folderthumbnailcache.h"
+#include "serverfolder.h"
 #include "gui/settings.h"
 #include "support/configuration.h"
 #include "support/globalstatic.h"
@@ -2016,31 +2017,20 @@ void MPDConnection::updateMaybe()
 
 void MPDConnection::requestFolderStorage(const QString& path)
 {
-	// Servers can omit storage entirely, or expose a more specific nested mount.
-	QString storage;
-	QString mount;
-	QString best;
+	QByteArray listing;
 	if (!isMopidy()) {
 		const auto response = sendCommand("listmounts", false);
 		if (response.ok) {
-			for (const auto& line : response.data.split('\n')) {
-				if (line.startsWith("mount: ")) {
-					mount = QString::fromUtf8(line.mid(7));
-				}
-				else if (line.startsWith("storage: ") && mount.size() >= best.size()
-				         && (mount.isEmpty() || path == mount || path.startsWith(mount + '/'))) {
-					best = mount;
-					storage = QString::fromUtf8(line.mid(9));
-				}
-			}
+			listing = response.data;
 		}
 	}
-	emit folderStorage(details.name, path, storage, best.isEmpty() ? path : path.mid(best.size() + 1));
+	const auto mount = ServerFolder::findMount(listing, path);
+	emit folderStorage(details.name, path, mount.root, mount.suffix);
 }
 
 void MPDConnection::scanFolder(const QString& path, bool rescan)
 {
-	if (isMopidy() || path.isEmpty() || path == "/" || path == "." || path.contains('\n') || path.contains('\r')) {
+	if (isMopidy() || path.isEmpty() || path.startsWith('/') || path.split('/').contains("..") || path.split('/').contains(".") || path.contains('\n') || path.contains('\r')) {
 		return;
 	}
 	const QByteArray command = rescan ? "rescan " : "update ";
