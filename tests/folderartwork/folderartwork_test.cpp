@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "../../mpd-interface/folderartwork.h"
+#include "../../mpd-interface/folderthumbnailcache.h"
 #include <QtTest>
 
 class FolderArtworkTest : public QObject {
@@ -13,6 +14,56 @@ class FolderArtworkTest : public QObject {
 	}
 
 private Q_SLOTS:
+	void persistentCache()
+	{
+		QTemporaryDir tmp;
+		QVERIFY(tmp.isValid());
+		const auto root = tmp.path();
+		QImage image;
+		{
+			FolderThumbnailCache cache(root, "server");
+			cache.save("A", solid(Qt::red));
+			cache.save("A/Album", solid(Qt::green));
+			cache.save("A/Album/Disc", solid(Qt::blue));
+			cache.save("A/Album2", solid(Qt::yellow));
+		}
+		FolderThumbnailCache cache(root, "server");
+		QVERIFY(cache.load("A/Album", image));
+		QCOMPARE(image.size(), QSize(128, 128));
+		QVERIFY(image.pixelColor(0, 0).green() > 245);
+		QVERIFY(!FolderThumbnailCache(root, "other").load("A/Album", image));
+		cache.invalidate("A/Album");
+		QVERIFY(!cache.load("A", image));
+		QVERIFY(!cache.load("A/Album", image));
+		QVERIFY(!cache.load("A/Album/Disc", image));
+		QVERIFY(cache.load("A/Album2", image));
+		cache.save("A/Album/Disc", solid(Qt::blue));
+		QVERIFY(cache.load("A/Album/Disc", image));
+	}
+
+	void negativeCacheAndCorruption()
+	{
+		QTemporaryDir tmp;
+		QVERIFY(tmp.isValid());
+		FolderThumbnailCache cache(tmp.path(), "server");
+		QImage image;
+		cache.save("Album", {});
+		QVERIFY(cache.load("Album", image));
+		QVERIFY(image.isNull());
+		QDirIterator it(tmp.path(), {"*.thumb"}, QDir::Files, QDirIterator::Subdirectories);
+		QVERIFY(it.hasNext());
+		QFile file(it.next());
+		QVERIFY(file.open(QIODevice::ReadWrite));
+		QVERIFY(file.setFileTime(QDateTime::currentDateTime().addDays(-2), QFileDevice::FileModificationTime));
+		file.close();
+		QVERIFY(!cache.load("Album", image));
+		cache.save("Album", solid(Qt::blue));
+		QVERIFY(file.resize(48));
+		QVERIFY(!cache.load("Album", image));
+		cache.save("Album", solid(Qt::red));
+		QVERIFY(cache.load("Album", image));
+	}
+
 	void emptyAndDuplicateImages()
 	{
 		FolderArtwork art;
@@ -57,5 +108,5 @@ private Q_SLOTS:
 	}
 };
 
-QTEST_APPLESS_MAIN(FolderArtworkTest)
+QTEST_GUILESS_MAIN(FolderArtworkTest)
 #include "folderartwork_test.moc"

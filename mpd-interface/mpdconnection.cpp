@@ -32,6 +32,7 @@
 #endif
 #include "cuefile.h"
 #include "folderartwork.h"
+#include "folderthumbnailcache.h"
 #include "gui/settings.h"
 #include "support/configuration.h"
 #include "support/globalstatic.h"
@@ -255,6 +256,7 @@ void MPDConnectionDetails::setDirReadable()
 MPDConnection::MPDConnection()
 	: isInitialConnect(true), thread(nullptr), ver(0), canUseStickers(false), sock(this), idleSocket(this), lastStatusPlayQueueVersion(0), lastUpdatePlayQueueVersion(0), state(State_Blank), isListingMusic(false), reconnectTimer(nullptr), reconnectStart(0), stopAfterCurrent(false), currentSongId(-1), songPos(0), unmuteVol(-1), isUpdatingDb(false), volumeFade(nullptr), fadeDuration(0), restoreVolume(-1)
 {
+	connect(this, &MPDConnection::thumbnailCacheCleared, this, [this]() { ++thumbnailRevision; });
 	qRegisterMetaType<time_t>("time_t");
 	qRegisterMetaType<Song>("Song");
 	qRegisterMetaType<Partition>("Partition");
@@ -497,6 +499,7 @@ void MPDConnection::disconnectFromMPD()
 	currentSongId = 0;
 	songPos = 0;
 	serverInfo.reset();
+	++thumbnailRevision;
 	scanningFolders.clear();
 	isUpdatingDb = false;
 	emit socketAddress(QString());
@@ -1509,6 +1512,12 @@ void MPDConnection::getStats()
 	}
 }
 
+static FolderThumbnailCache thumbnailCache(const MPDConnectionDetails& details)
+{
+	const auto server = details.hostname + '\n' + QString::number(details.port) + '\n' + details.name + '\n' + details.partition;
+	return FolderThumbnailCache(Utils::cacheDir("folder-thumbnails", true), server);
+}
+
 void MPDConnection::getStatus()
 {
 	Response response = sendCommand("status");
@@ -1546,6 +1555,8 @@ void MPDConnection::getStatus()
 			const auto finished = scanningFolders;
 			scanningFolders.clear();
 			for (const auto& path : finished) {
+				++thumbnailRevision;
+				thumbnailCache(details).invalidate(path);
 				emit folderScanFinished(path);
 			}
 		}
@@ -1581,6 +1592,8 @@ struct MPDConnection::ThumbnailJob {
 	QStringList folders;
 	QStringList files;
 	FolderArtwork artwork;
+	quint64 revision;
+	bool cacheable = true;
 	bool child = false;
 
 	// Sample only one level of children, even for a large server library.
@@ -1601,11 +1614,25 @@ struct MPDConnection::ThumbnailJob {
 
 void MPDConnection::getFolderThumbnail(const QString& path, quint64 generation)
 {
+	QImage cached;
+	if (thumbnailCache(details).load(path, cached)) {
+		emit folderThumbnail(path, generation, cached);
+		return;
+	}
 	ThumbnailJob job;
+	job.revision = thumbnailRevision;
 	job.path = path;
 	job.generation = generation;
 	job.folders.append(path);
 	advanceThumbnail(std::move(job));
+}
+
+void MPDConnection::finishThumbnail(const ThumbnailJob& job, const QImage& image)
+{
+	if (job.cacheable && job.revision == thumbnailRevision && isConnected()) {
+		thumbnailCache(details).save(job.path, image);
+	}
+	emit folderThumbnail(job.path, job.generation, image);
 }
 
 void MPDConnection::advanceThumbnail(ThumbnailJob job)
@@ -1622,16 +1649,23 @@ void MPDConnection::advanceThumbnail(ThumbnailJob job)
 		if (response.ok) {
 			job.readListing(response.data);
 		}
+		else {
+			job.cacheable = false;
+		}
 	}
 	else {
 		Song song;
 		song.file = job.files.takeFirst();
 		bool fromTags = false;
-		const QImage image = QImage::fromData(coverBytes(song, song.file, false, &fromTags));
+		const auto bytes = coverBytes(song, song.file, false, &fromTags, &job.cacheable);
+		const QImage image = QImage::fromData(bytes);
+		if (!bytes.isEmpty() && image.isNull()) {
+			job.cacheable = false;
+		}
 		if (!image.isNull()) {
 			// A dedicated cover for the current folder takes precedence over a collage.
 			if (!job.child && !fromTags) {
-				emit folderThumbnail(job.path, job.generation, FolderArtwork::square(image));
+				finishThumbnail(job, FolderArtwork::square(image));
 				return;
 			}
 			job.artwork.add(image);
@@ -1642,7 +1676,7 @@ void MPDConnection::advanceThumbnail(ThumbnailJob job)
 	}
 
 	if (job.artwork.full() || (job.files.isEmpty() && job.folders.isEmpty())) {
-		emit folderThumbnail(job.path, job.generation, job.artwork.render());
+		finishThumbnail(job, job.artwork.render());
 		return;
 	}
 	// Let playback commands run between requests on the MPD thread.
@@ -1654,7 +1688,7 @@ void MPDConnection::getCover(const Song& song)
 	emit albumArt(song, coverBytes(song, Utils::getDir(song.file), true));
 }
 
-QByteArray MPDConnection::coverBytes(const Song& song, const QString& path, bool emitErrors, bool* fromTags)
+QByteArray MPDConnection::coverBytes(const Song& song, const QString& path, bool emitErrors, bool* fromTags, bool* cacheable)
 {
 	int dataToRead = -1;
 	int imageSize = 0;
@@ -1668,6 +1702,10 @@ QByteArray MPDConnection::coverBytes(const Song& song, const QString& path, bool
 		}
 		else {
 			response = sendCommand("albumart " + encodeName(path) + " " + QByteArray::number(firstRun ? 0 : (imageSize - dataToRead)), emitErrors);
+		}
+		// ACK 50 is MPD's "no such entity". Other failures may be transient.
+		if (cacheable && !response.ok && !response.data.startsWith("ACK [50@")) {
+			*cacheable = false;
 		}
 		if (!response.ok && !embedded && supportsReadPicture()) {
 			DBUG << "albumart query failed; trying embedded";
@@ -1684,22 +1722,34 @@ QByteArray MPDConnection::coverBytes(const Song& song, const QString& path, bool
 
 		auto sizeStart = strstr(response.data.constData(), constSize.constData());
 		if (!sizeStart) {
+			if (cacheable && response.data != "OK\n") {
+				*cacheable = false;
+			}
 			DBUG << "Failed to get size start";
 			break;
 		}
 		auto sizeEnd = strchr(sizeStart, '\n');
 		if (!sizeEnd) {
+			if (cacheable) {
+				*cacheable = false;
+			}
 			DBUG << "Failed to get size end";
 			break;
 		}
 
 		auto chunkSizeStart = strstr(sizeEnd, constBinary.constData());
 		if (!chunkSizeStart) {
+			if (cacheable && !response.data.startsWith("size: 0\n")) {
+				*cacheable = false;
+			}
 			DBUG << "Failed to get chunk size start";
 			break;
 		}
 		auto chunkSizeEnd = strchr(chunkSizeStart, '\n');
 		if (!chunkSizeEnd) {
+			if (cacheable) {
+				*cacheable = false;
+			}
 			DBUG << "Failed to chunk size end";
 			break;
 		}
@@ -1725,6 +1775,9 @@ QByteArray MPDConnection::coverBytes(const Song& song, const QString& path, bool
 		dataToRead -= chunkSize;
 	}
 
+	if (cacheable && dataToRead > 0) {
+		*cacheable = false;
+	}
 	DBUG << dataToRead << imageData.size();
 	if (fromTags) {
 		*fromTags = embedded;

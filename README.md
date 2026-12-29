@@ -37,6 +37,21 @@ missed. The in-memory cache holds up to 512 results, including misses.
 The server must support `albumart` for this feature and `readpicture` for
 embedded images.
 
+## Folder thumbnail cache
+
+Cantata saves 128 × 128 JPEG previews, including collages, as you browse.
+Each server, connection profile and partition has its own disk cache. Changing
+the display size reuses the same previews. Folder listings still come from MPD.
+Confirmed missing covers are remembered for 24 hours. Connection failures
+are retried and do not create persistent entries.
+
+Both folder update commands invalidate the selected subtree and its parent
+collages. Visible thumbnails refresh on demand. Closed branches wait until
+you browse them. If you replace a cover outside Cantata, update that folder
+to refresh its preview. Use **Settings → Cache → Folder Thumbnails** to
+check disk usage or clear the cache across connections. There is no automatic
+disk size limit.
+
 ## Updating one folder
 
 In **Folders → Server Folders**, right-click one directory. **Update This Folder**

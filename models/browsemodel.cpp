@@ -30,6 +30,7 @@
 #include "support/utils.h"
 #include "widgets/icons.h"
 #include <QMimeData>
+#include <QDateTime>
 
 void BrowseModel::FolderItem::add(Item* i)
 {
@@ -60,6 +61,12 @@ BrowseModel::BrowseModel(QObject* p)
 	: ActionModel(p), root(new FolderItem("/", nullptr)), enabled(false), dbVersion(0)
 {
 	auto* mpd = MPDConnection::self();
+	connect(mpd, &MPDConnection::thumbnailCacheCleared, this, [this]() {
+		++generation;
+		pending.clear();
+		active.clear();
+		images.clear();
+	});
 	connect(mpd, &MPDConnection::folderScanFinished, this, &BrowseModel::refreshBranch);
 	connect(mpd, &MPDConnection::folderListingFailed, this, [this](const QString& path) {
 		refreshing.remove(path);
@@ -73,7 +80,8 @@ BrowseModel::BrowseModel(QObject* p)
 			return;
 		}
 		active.clear();
-		images.insert(path, image.isNull() ? new QIcon : new QIcon(QPixmap::fromImage(image)));
+		images.insert(path, image.isNull() ? new Thumbnail{{}, QDateTime::currentSecsSinceEpoch() + 60}
+		                                   : new Thumbnail{QIcon(QPixmap::fromImage(image)), 0});
 		if (auto* folder = folderIndex.value(path)) {
 			const auto idx = createIndex(folder->getRow(), 0, folder);
 			emit dataChanged(idx, idx, {Cantata::Role_FolderCover});
@@ -403,9 +411,12 @@ QVariant BrowseModel::data(const QModelIndex& index, int role) const
 			return {};
 		}
 		const auto& path = static_cast<FolderItem*>(item)->getPath();
-		// A null icon caches a miss so repainting does not retry the same folder.
-		if (auto* icon = images.object(path)) {
-			return *icon;
+		// Briefly suppress retries on transport errors. Confirmed misses live on disk for a day.
+		if (auto* entry = images.object(path)) {
+			if (!entry->expires || entry->expires > QDateTime::currentSecsSinceEpoch()) {
+				return entry->icon;
+			}
+			images.remove(path);
 		}
 		if (path != active && !pending.contains(path)) {
 			pending.append(path);

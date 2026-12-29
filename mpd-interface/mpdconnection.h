@@ -436,6 +436,7 @@ Q_SIGNALS:
 	void updatedDatabase();
 	void folderListingFailed(const QString& path);
 	void folderStorage(const QString& connection, const QString& path, const QString& storage, const QString& suffix);
+	void thumbnailCacheCleared();
 	void folderScanFinished(const QString& path);
 	void playlistLoaded(const QString& playlist);
 	void added(const QStringList& files);
@@ -483,8 +484,10 @@ private Q_SLOTS:
 
 private:
 	struct ThumbnailJob;
+	quint64 thumbnailRevision = 0;
+	void finishThumbnail(const ThumbnailJob& job, const QImage& image);
 	void advanceThumbnail(ThumbnailJob job);
-	QByteArray coverBytes(const Song& song, const QString& path, bool emitErrors, bool* fromTags = nullptr);
+	QByteArray coverBytes(const Song& song, const QString& path, bool emitErrors, bool* fromTags = nullptr, bool* cacheable = nullptr);
 	enum ConnectionReturn {
 		Success,
 		Failed,
