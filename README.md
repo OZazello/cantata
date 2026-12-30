@@ -49,8 +49,21 @@ Both folder update commands invalidate the selected subtree and its parent
 collages. Visible thumbnails refresh on demand. Closed branches wait until
 you browse them. If you replace a cover outside Cantata, update that folder
 to refresh its preview. Use **Settings → Cache → Folder Thumbnails** to
-check disk usage or clear the cache across connections. There is no automatic
-disk size limit.
+check disk usage or clear the cache across connections.
+
+To remove old previews after deleting or renaming an album, update its parent.
+Cantata compares successful directory listings with the previous list of
+hashed child paths. It removes missing folders and their indexed descendants.
+Unopened subfolders are checked when next listed. A failed listing does not
+count as an empty folder. Previews from versions before folders.6 that were
+already orphaned cannot be matched to a parent.
+
+**Settings → Cache** has two independent limits, both off by default.
+Set the number of unused days or the maximum thumbnail size in MiB across
+all connections. Set either field to zero to turn it off. Background cleanup
+runs after saving settings, on startup, daily and shortly after new thumbnails
+are saved. It removes expired previews first, then the least recently used
+ones. The size limit excludes the small directory indexes and revision markers.
 
 ## Updating one folder
 

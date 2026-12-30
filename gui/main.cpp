@@ -356,7 +356,7 @@ int main(int argc, char* argv[])
 	QCoreApplication::setOrganizationName(ORGANIZATION_NAME);
 
 	Application app(argc, argv);
-	app.setApplicationVersion(PACKAGE_VERSION_STRING "-folders.5");
+	app.setApplicationVersion(PACKAGE_VERSION_STRING "-folders.6");
 
 	QCommandLineParser cmdLineParser;
 	cmdLineParser.setApplicationDescription(QObject::tr("MPD Client"));

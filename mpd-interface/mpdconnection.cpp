@@ -47,6 +47,8 @@
 #include <QRegularExpression>
 #include <QStringList>
 #include <QTimer>
+#include <QFutureWatcher>
+#include <QtConcurrent/QtConcurrentRun>
 #include <QUdpSocket>
 #include <complex>
 #if defined Q_OS_LINUX && defined QT_QTDBUS_FOUND
@@ -302,6 +304,30 @@ void MPDConnection::start()
 {
 	if (!thread) {
 		thread = new Thread(metaObject()->className());
+		trimTimer = new QTimer(this);
+		trimTimer->setSingleShot(true);
+		auto* sweep = new QFutureWatcher<void>(this);
+		auto trim = [this, sweep]() {
+			Configuration config("FolderThumbnails");
+			const int days = config.get("unusedDays", 0, 0, 3650);
+			const qint64 bytes = qint64(config.get("maxMiB", 0, 0, 1048576)) * 1024 * 1024;
+			trimTimer->stop();
+			if (!days && !bytes) {
+				return;
+			}
+			if (sweep->isRunning()) {
+				trimTimer->start(5000);
+				return;
+			}
+			const auto root = Utils::cacheDir("folder-thumbnails", false);
+			sweep->setFuture(QtConcurrent::run([root, days, bytes]() {
+				FolderThumbnailCache::trim(root, days, bytes);
+			}));
+			trimTimer->start(24 * 60 * 60 * 1000);
+		};
+		connect(thread, &QThread::started, this, trim);
+		connect(this, &MPDConnection::thumbnailLimitsChanged, this, trim);
+		connect(trimTimer, &QTimer::timeout, this, trim);
 		connTimer = thread->createTimer(this);
 		connTimer->setSingleShot(false);
 		moveToThread(thread);
@@ -1632,6 +1658,9 @@ void MPDConnection::finishThumbnail(const ThumbnailJob& job, const QImage& image
 {
 	if (job.cacheable && job.revision == thumbnailRevision && isConnected()) {
 		thumbnailCache(details).save(job.path, image);
+		if (trimTimer && trimTimer->remainingTime() > 15000) {
+			trimTimer->start(15000);
+		}
 	}
 	emit folderThumbnail(job.path, job.generation, image);
 }
@@ -2083,6 +2112,7 @@ void MPDConnection::listFolder(const QString& folder)
 	QList<Song> songs;
 	if (response.ok) {
 		MPDParseUtils::parseDirItems(response.data, QString(), ver, songs, folder, subFolders, MPDParseUtils::Loc_Browse);
+		thumbnailCache(details).reconcile(folder, subFolders);
 		emit folderContents(folder, subFolders, songs);
 	}
 	else {

@@ -121,7 +121,10 @@ void BrowseModel::refreshBranch(const QString& path)
 			continue;
 		}
 		auto* folder = folderIndex.value(key);
-		if (folder && !folder->canFetchMore() && !refreshing.contains(key)) {
+		if (folder && (key == path || !folder->canFetchMore()) && !refreshing.contains(key)) {
+			if (folder->canFetchMore()) {
+				folder->setState(FolderItem::State_Fetching);
+			}
 			refreshing.insert(key);
 			emit listFolder(key);
 		}

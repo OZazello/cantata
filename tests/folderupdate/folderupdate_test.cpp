@@ -76,6 +76,13 @@ private Q_SLOTS:
 		QVERIFY(tree->isExpanded(album) && tree->selectionModel()->isSelected(album));
 		QVERIFY(other.isValid());
 		QCOMPARE(model->rowCount(other), 1);
+		// Even a collapsed, never-loaded folder needs a listing to prune its cache.
+		listings.clear();
+		emit mpd->folderScanFinished("Artist/AAA");
+		QCOMPARE(listings.count(), 1);
+		QCOMPARE(listings.first().first().toString(), QString("Artist/AAA"));
+		emit mpd->folderListingFailed("Artist/AAA");
+		QVERIFY(model->canFetchMore(model->index(1, 0, artist)));
 		QCOMPARE(resets.count(), 0);
 	}
 

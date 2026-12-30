@@ -437,6 +437,7 @@ Q_SIGNALS:
 	void folderListingFailed(const QString& path);
 	void folderStorage(const QString& connection, const QString& path, const QString& storage, const QString& suffix);
 	void thumbnailCacheCleared();
+	void thumbnailLimitsChanged();
 	void folderScanFinished(const QString& path);
 	void playlistLoaded(const QString& playlist);
 	void added(const QStringList& files);
@@ -485,6 +486,7 @@ private Q_SLOTS:
 private:
 	struct ThumbnailJob;
 	quint64 thumbnailRevision = 0;
+	QTimer* trimTimer = nullptr;
 	void finishThumbnail(const ThumbnailJob& job, const QImage& image);
 	void advanceThumbnail(ThumbnailJob job);
 	QByteArray coverBytes(const Song& song, const QString& path, bool emitErrors, bool* fromTags = nullptr, bool* cacheable = nullptr);
