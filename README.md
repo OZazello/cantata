@@ -45,11 +45,16 @@ the display size reuses the same previews. Folder listings still come from MPD.
 Confirmed missing covers are remembered for 24 hours. Connection failures
 are retried and do not create persistent entries.
 
-Both folder update commands invalidate the selected subtree and its parent
-collages. Visible thumbnails refresh on demand. Closed branches wait until
-you browse them. If you replace a cover outside Cantata, update that folder
-to refresh its preview. Use **Settings → Cache → Folder Thumbnails** to
-check disk usage or clear the cache across connections.
+**Update This Folder** keeps cached previews when the MPD listing is
+unchanged. The first successful listing after connecting establishes a
+baseline. If a later listing changes, Cantata refreshes that folder's
+preview and parent collages without expiring its entire subtree.
+
+**Force Rescan This Folder** also expires the selected subtree's previews.
+Use Shift and rescan the album folder if you replaced only the cover image
+or if MPD did not report a metadata change. Visible previews reload on demand.
+Use **Settings → Cache → Folder Thumbnails** to check disk usage or clear the
+cache across connections.
 
 To remove old previews after deleting or renaming an album, update its parent.
 Cantata compares successful directory listings with the previous list of

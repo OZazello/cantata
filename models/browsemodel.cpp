@@ -67,6 +67,7 @@ BrowseModel::BrowseModel(QObject* p)
 		active.clear();
 		images.clear();
 	});
+	connect(mpd, &MPDConnection::folderArtworkChanged, this, &BrowseModel::refreshThumbnails);
 	connect(mpd, &MPDConnection::folderScanFinished, this, &BrowseModel::refreshBranch);
 	connect(mpd, &MPDConnection::folderListingFailed, this, [this](const QString& path) {
 		refreshing.remove(path);
@@ -113,7 +114,6 @@ void BrowseModel::refreshBranch(const QString& path)
 	if (!enabled || path.isEmpty()) {
 		return;
 	}
-	refreshThumbnails(path);
 	// Unopened folders will fetch current contents on first expansion.
 	const auto paths = folderIndex.keys();
 	for (const auto& key : paths) {
@@ -133,7 +133,15 @@ void BrowseModel::refreshBranch(const QString& path)
 
 void BrowseModel::forgetFolder(FolderItem* folder)
 {
-	folderIndex.remove(folder->getPath());
+	const auto& path = folder->getPath();
+	images.remove(path);
+	pending.removeAll(path);
+	if (active == path) {
+		++generation;
+		active.clear();
+		nextThumbnail();
+	}
+	folderIndex.remove(path);
 	refreshing.remove(folder->getPath());
 	for (auto* child : folder->children) {
 		if (child->isFolder()) {
@@ -216,12 +224,12 @@ void BrowseModel::reconcile(FolderItem* parent, const QStringList& folders, cons
 	emit branchChanged();
 }
 
-void BrowseModel::refreshThumbnails(const QString& path)
+void BrowseModel::refreshThumbnails(const QString& path, bool recursive)
 {
 	// Artwork-only changes may leave db_update unchanged. Parent collages
 	// can also contain covers from the scanned subtree.
-	auto affected = [&path](const QString& key) {
-		return key == path || key.startsWith(path + '/') || path.startsWith(key + '/');
+	auto affected = [&path, recursive](const QString& key) {
+		return key == path || (recursive && key.startsWith(path + '/')) || path.startsWith(key + '/');
 	};
 	auto keys = images.keys();
 	if (!active.isEmpty() && affected(active)) {

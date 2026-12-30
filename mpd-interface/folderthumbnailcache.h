@@ -79,6 +79,14 @@ public:
 		if (marker.open(QIODevice::WriteOnly) && marker.write(QUuid::createUuid().toRfc4122()) == 16) {
 			marker.commit();
 		}
+		invalidatePreview(path);
+	}
+
+	void invalidatePreview(QString path) const
+	{
+		if (dir.isEmpty()) {
+			return;
+		}
 		// Parent collages may also include the changed folder.
 		while (!path.isEmpty()) {
 			QFile::remove(base(path) + ".thumb");
@@ -86,7 +94,7 @@ public:
 		}
 	}
 
-// Only call with a complete, successful directory listing. Store fixed-size
+	// Only call with a complete, successful directory listing. Store fixed-size
 	// digests so an index cannot introduce filesystem paths during cleanup.
 	void reconcile(const QString& folder, const QStringList& children) const
 	{

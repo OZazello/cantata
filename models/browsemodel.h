@@ -159,7 +159,7 @@ private:
 	void forgetFolder(FolderItem* folder);
 	void reconcile(FolderItem* parent, const QStringList& folders, const QList<Song>& songs);
 	QSet<QString> refreshing;
-	void refreshThumbnails(const QString& path);
+	void refreshThumbnails(const QString& path, bool recursive);
 	void nextThumbnail() const;
 	int coverSize = 48;
 	bool thumbnails = true;

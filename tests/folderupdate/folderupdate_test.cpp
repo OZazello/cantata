@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "gui/mpdbrowsepage.h"
+#include "models/roles.h"
 #include "mpd-interface/mpdconnection.h"
 #include <QContextMenuEvent>
 #include <QTimer>
@@ -84,6 +85,42 @@ private Q_SLOTS:
 		emit mpd->folderListingFailed("Artist/AAA");
 		QVERIFY(model->canFetchMore(model->index(1, 0, artist)));
 		QCOMPARE(resets.count(), 0);
+	}
+
+	void cachedThumbnails()
+	{
+		BrowseModel model(nullptr);
+		auto* mpd = MPDConnection::self();
+		model.setEnabled(true);
+		model.setThumbnails(true);
+		QVERIFY(disconnect(&model, SIGNAL(listFolder(QString)), mpd, SLOT(listFolder(QString))));
+		QVERIFY(disconnect(&model, &BrowseModel::requestThumbnail, mpd, &MPDConnection::getFolderThumbnail));
+		QSignalSpy requests(&model, &BrowseModel::requestThumbnail);
+		emit mpd->folderContents("", {"Artist"}, {});
+		emit mpd->folderContents("Artist", {"Artist/A", "Artist/B"}, {});
+		const auto artist = model.index(0, 0, {});
+		const auto a = model.index(0, 0, artist);
+		const auto b = model.index(1, 0, artist);
+		auto cover = [](const QModelIndex& index) {
+			return index.data(Cantata::Role_FolderCover).value<QIcon>();
+		};
+		QImage image(128, 128, QImage::Format_RGB32);
+		image.fill(Qt::green);
+		for (const auto& index : {artist, a, b}) {
+			QVERIFY(cover(index).isNull());
+			QCOMPARE(requests.count(), 1);
+			const auto call = requests.takeFirst();
+			emit mpd->folderThumbnail(call.first().toString(), call.last().toULongLong(), image);
+		}
+		emit mpd->folderScanFinished("Artist");
+		emit mpd->folderContents("Artist", {"Artist/A", "Artist/B"}, {});
+		QVERIFY(!cover(artist).isNull() && !cover(a).isNull() && !cover(b).isNull());
+		QCOMPARE(requests.count(), 0);
+		emit mpd->folderArtworkChanged("Artist/A", false);
+		QVERIFY(cover(a).isNull() && cover(artist).isNull());
+		QVERIFY(!cover(b).isNull());
+		emit mpd->folderArtworkChanged("Artist", true);
+		QVERIFY(cover(b).isNull());
 	}
 
 	void shiftMenu()

@@ -32,6 +32,11 @@ private Q_SLOTS:
 		QCOMPARE(image.size(), QSize(128, 128));
 		QVERIFY(image.pixelColor(0, 0).green() > 245);
 		QVERIFY(!FolderThumbnailCache(root, "other").load("A/Album", image));
+		cache.invalidatePreview("A/Album");
+		QVERIFY(!cache.load("A", image));
+		QVERIFY(!cache.load("A/Album", image));
+		QVERIFY(cache.load("A/Album/Disc", image));
+		QVERIFY(cache.load("A/Album2", image));
 		cache.invalidate("A/Album");
 		QVERIFY(!cache.load("A", image));
 		QVERIFY(!cache.load("A/Album", image));

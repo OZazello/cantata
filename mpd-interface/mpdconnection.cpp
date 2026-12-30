@@ -471,6 +471,7 @@ QString MPDConnection::errorString(ConnectionReturn status) const
 
 MPDConnection::ConnectionReturn MPDConnection::connectToMPD()
 {
+	folderListings.clear();
 	connTimer->stop();
 	if (State_Connected == state && (QAbstractSocket::ConnectedState != sock.state() || QAbstractSocket::ConnectedState != idleSocket.state())) {
 		DBUG << "Something has gone wrong with sockets, so disconnect";
@@ -528,6 +529,7 @@ void MPDConnection::disconnectFromMPD()
 	serverInfo.reset();
 	++thumbnailRevision;
 	scanningFolders.clear();
+	folderListings.clear();
 	isUpdatingDb = false;
 	emit socketAddress(QString());
 }
@@ -1581,9 +1583,22 @@ void MPDConnection::getStatus()
 			emit updatedDatabase();
 			const auto finished = scanningFolders;
 			scanningFolders.clear();
-			for (const auto& path : finished) {
-				++thumbnailRevision;
-				thumbnailCache(details).invalidate(path);
+			for (auto it = finished.cbegin(); it != finished.cend(); ++it) {
+				const auto& path = it.key();
+				if (it.value()) {
+					// Only a forced rescan should expire even unchanged descendants.
+					++thumbnailRevision;
+					thumbnailCache(details).invalidate(path);
+					for (auto key = folderListings.begin(); key != folderListings.end();) {
+						if (key.key() == path || key.key().startsWith(path + '/')) {
+							key = folderListings.erase(key);
+						}
+						else {
+							++key;
+						}
+					}
+					emit folderArtworkChanged(path, true);
+				}
 				emit folderScanFinished(path);
 			}
 		}
@@ -2066,9 +2081,8 @@ void MPDConnection::scanFolder(const QString& path, bool rescan)
 	if (!sendCommand(command + encodeName(path)).ok) {
 		return;
 	}
-	if (!scanningFolders.contains(path)) {
-		scanningFolders.append(path);
-	}
+	// A later update must not downgrade an already queued rescan.
+	scanningFolders.insert(path, rescan || scanningFolders.value(path));
 	// A small scan can finish before the first idle notification arrives.
 	if (!isUpdatingDb) {
 		isUpdatingDb = true;
@@ -2112,7 +2126,20 @@ void MPDConnection::listFolder(const QString& folder)
 	QList<Song> songs;
 	if (response.ok) {
 		MPDParseUtils::parseDirItems(response.data, QString(), ver, songs, folder, subFolders, MPDParseUtils::Loc_Browse);
-		thumbnailCache(details).reconcile(folder, subFolders);
+		const auto cache = thumbnailCache(details);
+		cache.reconcile(folder, subFolders);
+		if (!topLevel) {
+			// lsinfo includes file metadata and subdirectory modification dates.
+			// The first listing establishes a baseline without evicting disk hits.
+			const auto fingerprint = QCryptographicHash::hash(response.data, QCryptographicHash::Sha256);
+			auto& previous = folderListings[folder];
+			if (!previous.isEmpty() && previous != fingerprint) {
+				++thumbnailRevision;
+				cache.invalidatePreview(folder);
+				emit folderArtworkChanged(folder, false);
+			}
+			previous = fingerprint;
+		}
 		emit folderContents(folder, subFolders, songs);
 	}
 	else {

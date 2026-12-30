@@ -41,6 +41,8 @@
 #include <QLocalSocket>
 #include <QNetworkProxy>
 #include <QQueue>
+#include <QHash>
+#include <QMap>
 #include <QSet>
 #include <QStringList>
 #include <QTcpSocket>
@@ -439,6 +441,7 @@ Q_SIGNALS:
 	void thumbnailCacheCleared();
 	void thumbnailLimitsChanged();
 	void folderScanFinished(const QString& path);
+	void folderArtworkChanged(const QString& path, bool recursive);
 	void playlistLoaded(const QString& playlist);
 	void added(const QStringList& files);
 	void replayGain(const QString&);
@@ -564,7 +567,8 @@ private:
 	friend class MPDServerInfo;
 	MPDServerInfo serverInfo;
 	bool isUpdatingDb;
-	QStringList scanningFolders;
+	QMap<QString, bool> scanningFolders;
+	QHash<QString, QByteArray> folderListings;
 
 	QPropertyAnimation* volumeFade;
 	int fadeDuration;
