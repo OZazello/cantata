@@ -143,6 +143,7 @@ public:
 Q_SIGNALS:
 	void branchChanging();
 	void branchChanged();
+	void artworkEnabled(bool enabled);
 	void requestThumbnail(const QString& path, quint64 generation) const;
 	void listFolder(const QString& path);
 

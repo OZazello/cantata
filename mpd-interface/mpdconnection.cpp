@@ -1585,7 +1585,7 @@ void MPDConnection::getStatus()
 			scanningFolders.clear();
 			for (auto it = finished.cbegin(); it != finished.cend(); ++it) {
 				const auto& path = it.key();
-				if (it.value()) {
+				if (trackFolderArtwork && it.value()) {
 					// Only a forced rescan should expire even unchanged descendants.
 					++thumbnailRevision;
 					thumbnailCache(details).invalidate(path);
@@ -2126,19 +2126,21 @@ void MPDConnection::listFolder(const QString& folder)
 	QList<Song> songs;
 	if (response.ok) {
 		MPDParseUtils::parseDirItems(response.data, QString(), ver, songs, folder, subFolders, MPDParseUtils::Loc_Browse);
-		const auto cache = thumbnailCache(details);
-		cache.reconcile(folder, subFolders);
-		if (!topLevel) {
-			// lsinfo includes file metadata and subdirectory modification dates.
-			// The first listing establishes a baseline without evicting disk hits.
-			const auto fingerprint = QCryptographicHash::hash(response.data, QCryptographicHash::Sha256);
-			auto& previous = folderListings[folder];
-			if (!previous.isEmpty() && previous != fingerprint) {
-				++thumbnailRevision;
-				cache.invalidatePreview(folder);
-				emit folderArtworkChanged(folder, false);
+		if (trackFolderArtwork) {
+			const auto cache = thumbnailCache(details);
+			cache.reconcile(folder, subFolders);
+			if (!topLevel) {
+				// lsinfo includes file metadata and subdirectory modification dates.
+				// The first listing establishes a baseline without evicting disk hits.
+				const auto fingerprint = QCryptographicHash::hash(response.data, QCryptographicHash::Sha256);
+				auto& previous = folderListings[folder];
+				if (!previous.isEmpty() && previous != fingerprint) {
+					++thumbnailRevision;
+					cache.invalidatePreview(folder);
+					emit folderArtworkChanged(folder, false);
+				}
+				previous = fingerprint;
 			}
-			previous = fingerprint;
 		}
 		emit folderContents(folder, subFolders, songs);
 	}

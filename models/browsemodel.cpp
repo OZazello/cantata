@@ -75,6 +75,7 @@ BrowseModel::BrowseModel(QObject* p)
 			folder->setState(FolderItem::State_Initial);
 		}
 	});
+	connect(this, &BrowseModel::artworkEnabled, mpd, &MPDConnection::setFolderArtworkEnabled, Qt::QueuedConnection);
 	connect(this, &BrowseModel::requestThumbnail, mpd, &MPDConnection::getFolderThumbnail, Qt::QueuedConnection);
 	connect(mpd, &MPDConnection::folderThumbnail, this, [this](const QString& path, quint64 token, const QImage& image) {
 		if (token != generation || active != path) {
@@ -271,6 +272,7 @@ void BrowseModel::setThumbnails(bool show)
 	if (show != thumbnails) {
 		emit layoutAboutToBeChanged();
 		thumbnails = show;
+		emit artworkEnabled(show);
 		pending.clear();
 		emit layoutChanged();
 	}

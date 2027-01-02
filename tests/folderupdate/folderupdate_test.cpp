@@ -2,16 +2,16 @@
 #include "gui/mpdbrowsepage.h"
 #include "models/roles.h"
 #include "mpd-interface/mpdconnection.h"
-#include <QContextMenuEvent>
-#include <QTimer>
 #include "mpd-interface/mpdstats.h"
 #include "widgets/icons.h"
 #include "widgets/itemview.h"
 #include <QApplication>
+#include <QContextMenuEvent>
 #include <QMenu>
 #include <QScrollBar>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QTreeView>
 #include <QtTest>
 
@@ -96,6 +96,7 @@ private Q_SLOTS:
 		QVERIFY(disconnect(&model, SIGNAL(listFolder(QString)), mpd, SLOT(listFolder(QString))));
 		QVERIFY(disconnect(&model, &BrowseModel::requestThumbnail, mpd, &MPDConnection::getFolderThumbnail));
 		QSignalSpy requests(&model, &BrowseModel::requestThumbnail);
+		QSignalSpy toggles(&model, &BrowseModel::artworkEnabled);
 		emit mpd->folderContents("", {"Artist"}, {});
 		emit mpd->folderContents("Artist", {"Artist/A", "Artist/B"}, {});
 		const auto artist = model.index(0, 0, {});
@@ -106,6 +107,15 @@ private Q_SLOTS:
 		};
 		QImage image(128, 128, QImage::Format_RGB32);
 		image.fill(Qt::green);
+		model.setThumbnails(false);
+		model.setThumbnails(false);
+		QCOMPARE(toggles.count(), 1);
+		QVERIFY(!toggles.takeFirst().first().toBool());
+		QVERIFY(cover(a).isNull());
+		QCOMPARE(requests.count(), 0);
+		model.setThumbnails(true);
+		QCOMPARE(toggles.count(), 1);
+		QVERIFY(toggles.takeFirst().first().toBool());
 		for (const auto& index : {artist, a, b}) {
 			QVERIFY(cover(index).isNull());
 			QCOMPARE(requests.count(), 1);

@@ -371,6 +371,7 @@ public Q_SLOTS:
 	void getUrlHandlers();
 	void getTagTypes();
 	void getCover(const Song& song);
+	void setFolderArtworkEnabled(bool enabled) { trackFolderArtwork = enabled; }
 	void getFolderThumbnail(const QString& path, quint64 generation);
 
 	// Database
@@ -488,6 +489,7 @@ private Q_SLOTS:
 
 private:
 	struct ThumbnailJob;
+	bool trackFolderArtwork = true;
 	quint64 thumbnailRevision = 0;
 	QTimer* trimTimer = nullptr;
 	void finishThumbnail(const ThumbnailJob& job, const QImage& image);
